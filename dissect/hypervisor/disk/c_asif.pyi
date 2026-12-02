@@ -26,6 +26,7 @@ class _c_asif(__cs__.cstruct):
         @overload
         def __init__(
             self,
+            /,
             header_signature: _c_asif.uint32 | None = ...,
             header_version: _c_asif.uint32 | None = ...,
             header_size: _c_asif.uint32 | None = ...,
@@ -55,6 +56,7 @@ class _c_asif(__cs__.cstruct):
         @overload
         def __init__(
             self,
+            /,
             header_signature: _c_asif.uint32 | None = ...,
             header_version: _c_asif.uint32 | None = ...,
             header_size: _c_asif.uint32 | None = ...,

@@ -22,6 +22,7 @@ class _c_vdi(__cs__.cstruct):
         @overload
         def __init__(
             self,
+            /,
             Cylinders: _c_vdi.uint32 | None = ...,
             Heads: _c_vdi.uint32 | None = ...,
             Sectors: _c_vdi.uint32 | None = ...,
@@ -38,6 +39,7 @@ class _c_vdi(__cs__.cstruct):
         @overload
         def __init__(
             self,
+            /,
             szFileInfo: __cs__.CharArray | None = ...,
             u32Signature: _c_vdi.uint32 | None = ...,
             u32Version: _c_vdi.uint32 | None = ...,
@@ -68,6 +70,7 @@ class _c_vdi(__cs__.cstruct):
         @overload
         def __init__(
             self,
+            /,
             cbHeader: _c_vdi.uint32 | None = ...,
             u32Type: _c_vdi.VDI_IMAGE_TYPE | None = ...,
             fFlags: _c_vdi.VDI_IMAGE_FLAGS | None = ...,

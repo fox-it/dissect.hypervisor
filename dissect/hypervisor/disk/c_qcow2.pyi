@@ -59,6 +59,7 @@ class _c_qcow2(__cs__.cstruct):
         @overload
         def __init__(
             self,
+            /,
             magic: _c_qcow2.uint32 | None = ...,
             version: _c_qcow2.uint32 | None = ...,
             backing_file_offset: _c_qcow2.uint64 | None = ...,
@@ -87,7 +88,7 @@ class _c_qcow2(__cs__.cstruct):
         magic: _c_qcow2.uint32
         len: _c_qcow2.uint32
         @overload
-        def __init__(self, magic: _c_qcow2.uint32 | None = ..., len: _c_qcow2.uint32 | None = ...): ...
+        def __init__(self, /, magic: _c_qcow2.uint32 | None = ..., len: _c_qcow2.uint32 | None = ...): ...
         @overload
         def __init__(self, fh: bytes | memoryview | bytearray | BinaryIO, /): ...
 
@@ -95,7 +96,7 @@ class _c_qcow2(__cs__.cstruct):
         offset: _c_qcow2.uint64
         length: _c_qcow2.uint64
         @overload
-        def __init__(self, offset: _c_qcow2.uint64 | None = ..., length: _c_qcow2.uint64 | None = ...): ...
+        def __init__(self, /, offset: _c_qcow2.uint64 | None = ..., length: _c_qcow2.uint64 | None = ...): ...
         @overload
         def __init__(self, fh: bytes | memoryview | bytearray | BinaryIO, /): ...
 
@@ -107,6 +108,7 @@ class _c_qcow2(__cs__.cstruct):
         @overload
         def __init__(
             self,
+            /,
             nb_bitmaps: _c_qcow2.uint32 | None = ...,
             reserved32: _c_qcow2.uint32 | None = ...,
             bitmap_directory_size: _c_qcow2.uint64 | None = ...,
@@ -128,6 +130,7 @@ class _c_qcow2(__cs__.cstruct):
         @overload
         def __init__(
             self,
+            /,
             l1_table_offset: _c_qcow2.uint64 | None = ...,
             l1_size: _c_qcow2.uint32 | None = ...,
             id_str_size: _c_qcow2.uint16 | None = ...,
@@ -148,6 +151,7 @@ class _c_qcow2(__cs__.cstruct):
         @overload
         def __init__(
             self,
+            /,
             vm_state_size_large: _c_qcow2.uint64 | None = ...,
             disk_size: _c_qcow2.uint64 | None = ...,
             icount: _c_qcow2.uint64 | None = ...,
