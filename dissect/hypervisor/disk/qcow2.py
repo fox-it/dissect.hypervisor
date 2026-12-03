@@ -400,8 +400,9 @@ class QCow2Stream(AlignedStream):
             if sc_type in ZERO_SUBCLUSTER_TYPES or unalloc_zeroed:
                 result.append(b"\x00" * run_length)
             elif sc_type in UNALLOCATED_SUBCLUSTER_TYPES and self.qcow2.has_backing_file:
+                # The backing file can be smaller than this image, anything past its end reads as zeroes
                 self.qcow2.backing_file.seek(read_offset)
-                result.append(self.qcow2.backing_file.read(run_length))
+                result.append(self.qcow2.backing_file.read(run_length).ljust(run_length, b"\x00"))
             elif sc_type == QCow2SubclusterType.QCOW2_SUBCLUSTER_COMPRESSED:
                 result.append(self._read_compressed(run_offset, read_offset, run_length))
             elif sc_type == QCow2SubclusterType.QCOW2_SUBCLUSTER_NORMAL:
