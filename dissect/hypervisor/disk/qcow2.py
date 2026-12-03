@@ -20,7 +20,9 @@ from dissect.hypervisor.disk.c_qcow2 import (
     QCow2ClusterType,
     QCow2SubclusterType,
     c_qcow2,
+    cto32,
     ctz,
+    ctz32,
 )
 from dissect.hypervisor.exceptions import Error, InvalidHeaderError
 
@@ -525,19 +527,18 @@ def get_subcluster_range_type(
     if not qcow2.has_subclusters or sc_type == QCow2SubclusterType.QCOW2_SUBCLUSTER_COMPRESSED:
         return sc_type, qcow2.subclusters_per_cluster - sc_from
 
+    # The allocation bits are the lower 32 bits of the bitmap and the zero bits the upper 32 bits,
+    # count how many subclusters starting at sc_from have the same type (a run of set or unset bits)
     sc_mask = (1 << sc_from) - 1
     if sc_type == QCow2SubclusterType.QCOW2_SUBCLUSTER_NORMAL:
         val = l2_bitmap | sc_mask  # QCOW_OFLAG_SUB_ALLOC_RANGE(0, sc_from)
-        return sc_type, ctz(val) - sc_from
+        return sc_type, cto32(val) - sc_from
     if sc_type in ZERO_SUBCLUSTER_TYPES:
-        val = (l2_bitmap | sc_mask) >> 32  # QCOW_OFLAG_SUB_ZERO_RANGE(0, sc_from)
-        return sc_type, ctz(val) - sc_from
+        val = (l2_bitmap | (sc_mask << 32)) >> 32  # QCOW_OFLAG_SUB_ZERO_RANGE(0, sc_from)
+        return sc_type, cto32(val) - sc_from
     if sc_type in UNALLOCATED_SUBCLUSTER_TYPES:
-        # We need to mask it with a 64bit mask because Python flips the sign bit
-        inv_mask = ~sc_mask & ((1 << 64) - 1)  # ~QCOW_OFLAG_SUB_ALLOC_RANGE(0, sc_from)
-
-        val = ((l2_bitmap >> 32) | l2_bitmap) & inv_mask
-        return sc_type, ctz(val) - sc_from
+        val = ((l2_bitmap >> 32) | l2_bitmap) & ~sc_mask  # ~QCOW_OFLAG_SUB_ALLOC_RANGE(0, sc_from)
+        return sc_type, ctz32(val) - sc_from
 
     raise Error(f"Invalid subcluster type: {sc_type}")
 
@@ -559,7 +560,7 @@ def count_contiguous_subclusters(
     for i in range(nb_clusters):
         first_sc = sc_index if i == 0 else 0
         l2_entry = l2_table.entry(l2_index + i)
-        l2_bitmap = l2_table.entry(l2_index + i)
+        l2_bitmap = l2_table.bitmap(l2_index + i)
 
         sc_type, sc_count = get_subcluster_range_type(qcow2, l2_entry, l2_bitmap, first_sc)
 
