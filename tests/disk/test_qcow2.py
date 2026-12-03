@@ -177,3 +177,27 @@ def test_snapshot() -> None:
 
         with qcow2.snapshots[0].open() as stream:
             assert hashlib.sha1(stream.read(2261577)).hexdigest() == "2c7a6b5f6b5c4739f6d24c11e86c764bdf86096f"
+
+
+def test_snapshot_before_resize() -> None:
+    # qemu-img create -f qcow2 -o cluster_size=512 64K, write 64 KiB of data, qemu-img snapshot -c before-grow,
+    # qemu-img resize to 256K, then qemu-io "write -P 0x5a 200K 4K"
+    with gzip.open(absolute_path("_data/disk/qcow2/snapshot-grow.qcow2.gz"), "rb") as fh:
+        qcow2 = QCow2(fh)
+        assert qcow2.size == 256 * 1024
+        assert len(qcow2.l1_table) == 8
+
+        snapshot = qcow2.snapshots[0]
+        assert snapshot.name == "before-grow"
+        assert len(snapshot.l1_table) == 2
+
+        with snapshot.open() as stream:
+            data = stream.read()
+
+        assert len(data) == 256 * 1024
+        assert hashlib.sha1(data[: 64 * 1024]).hexdigest() == "d0322dff44a507620dc7fa2a6ab9a5f25580dec9"
+        assert data[64 * 1024 :] == bytes(192 * 1024)
+
+        with qcow2.open() as stream:
+            stream.seek(200 * 1024)
+            assert stream.read(4096) == b"\x5a" * 4096

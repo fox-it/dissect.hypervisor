@@ -321,7 +321,8 @@ class QCow2Stream(AlignedStream):
             bytes_available = (self.qcow2.l2_size - l2_index) << self.qcow2.cluster_bits
             bytes_needed = min(bytes_needed, bytes_available)
 
-            if l1_index > self.qcow2.header.l1_size:
+            # The L1 table of a snapshot can be smaller than the active one if the image was resized after
+            if l1_index >= len(self.l1_table):
                 # bytes_needed is already the smaller value here
                 read_count = bytes_needed - offset_in_cluster
 
