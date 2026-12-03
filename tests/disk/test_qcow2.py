@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 from pathlib import Path
 from typing import BinaryIO
 from unittest.mock import patch
@@ -153,6 +154,54 @@ def test_backing_file() -> None:
             match=r"backing-file '(?:[A-Z]:\\+)?[/\\]+absolute[/\\]+path[/\\]+to[/\\]+nothing\.qcow2' not found \(auto_backing_file = '/absolute/path/to/nothing\.qcow2'\)",  # noqa: E501
         ):
             qcow2._open_backing_file(None)
+
+
+def _sector_pattern(tag: bytes, size: int) -> bytes:
+    # Every 512 byte sector holds the tag and its sector number, repeated
+    buf = bytearray()
+    for sector in range((size + 511) // 512):
+        unit = tag + b"%08x" % sector
+        buf += (unit * (512 // len(unit) + 1))[: min(512, size - sector * 512)]
+    return bytes(buf)
+
+
+def test_backing_file_smaller() -> None:
+    # grow-backing.qcow2: 192 KiB of sector pattern "base", converted from raw with qemu-img
+    # grow-overlay.qcow2: qemu-img create -b grow-backing.qcow2 -F qcow2 with a size of 512 KiB,
+    # then qemu-io "write -P 0xcd 64K 4K" and "write -P 0xab 320K 64K"
+    overlay = absolute_path("_data/disk/qcow2/grow-overlay.qcow2.gz")
+
+    expected = bytearray(_sector_pattern(b"base", 192 * 1024).ljust(512 * 1024, b"\x00"))
+    expected[64 * 1024 : 68 * 1024] = b"\xcd" * 4096
+    expected[320 * 1024 : 384 * 1024] = b"\xab" * 65536
+
+    with patch.object(Path, "open", mock_open_gz), patch.object(Path, "exists", return_value=True):
+        qcow2 = QCow2(overlay)
+        assert qcow2.size == 512 * 1024
+        assert qcow2.backing_file.size == 192 * 1024
+
+        with qcow2.open() as stream:
+            # One read that covers the backing data, the area past the end of the backing file
+            # and the cluster that only exists in the overlay
+            assert stream.read() == expected
+
+            stream.seek(128 * 1024)
+            assert stream.read(320 * 1024) == expected[128 * 1024 : 448 * 1024]
+
+            stream.seek(256 * 1024)
+            assert stream.read(65536) == bytes(65536)
+
+    # A raw backing file whose size is not a multiple of the sector size
+    # The overlay holds the entire cluster at 64 KiB (copied from the qcow2 backing on write)
+    raw = _sector_pattern(b"raw", 100_000)
+    with gzip.open(overlay, "rb") as fh:
+        qcow2 = QCow2(fh, backing_file=io.BytesIO(raw))
+
+        expected[:65536] = raw[:65536]
+        expected[128 * 1024 : 192 * 1024] = bytes(65536)
+
+        with qcow2.open() as stream:
+            assert stream.read() == expected
 
 
 def test_snapshot() -> None:
