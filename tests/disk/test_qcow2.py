@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+from itertools import islice
 from pathlib import Path
 from typing import BinaryIO
 from unittest.mock import patch
 
 import pytest
 
-from dissect.hypervisor.disk.qcow2 import QCow2, QCow2Stream
+from dissect.hypervisor.disk.c_qcow2 import QCow2SubclusterType
+from dissect.hypervisor.disk.qcow2 import QCow2, QCow2Stream, get_subcluster_range_type
 from dissect.hypervisor.exceptions import Error
 from tests._util import absolute_path
 
@@ -177,3 +179,68 @@ def test_snapshot() -> None:
 
         with qcow2.snapshots[0].open() as stream:
             assert hashlib.sha1(stream.read(2261577)).hexdigest() == "2c7a6b5f6b5c4739f6d24c11e86c764bdf86096f"
+
+
+@pytest.mark.parametrize(
+    ("l2_entry", "l2_bitmap", "sc_from", "expected"),
+    [
+        (0x50000, 0x00000000_000000FF, 0, (QCow2SubclusterType.QCOW2_SUBCLUSTER_NORMAL, 8)),
+        (0x50000, 0x00000000_000000FF, 3, (QCow2SubclusterType.QCOW2_SUBCLUSTER_NORMAL, 5)),
+        (0x50000, 0x00000000_FFFFFFFF, 0, (QCow2SubclusterType.QCOW2_SUBCLUSTER_NORMAL, 32)),
+        (0x50000, 0x00003F00_FFFFC0FF, 8, (QCow2SubclusterType.QCOW2_SUBCLUSTER_ZERO_ALLOC, 6)),
+        (0x50000, 0x00003F00_FFFFC0FF, 14, (QCow2SubclusterType.QCOW2_SUBCLUSTER_NORMAL, 18)),
+        (0x50000, 0x00000000_C0030000, 0, (QCow2SubclusterType.QCOW2_SUBCLUSTER_UNALLOCATED_ALLOC, 16)),
+        (0x50000, 0x00000000_C0030000, 18, (QCow2SubclusterType.QCOW2_SUBCLUSTER_UNALLOCATED_ALLOC, 12)),
+        (0, 0xFFFFFFFF_00000000, 0, (QCow2SubclusterType.QCOW2_SUBCLUSTER_ZERO_PLAIN, 32)),
+        (0, 0x0000000F_00000000, 1, (QCow2SubclusterType.QCOW2_SUBCLUSTER_ZERO_PLAIN, 3)),
+        (0, 0x00000010_00000000, 0, (QCow2SubclusterType.QCOW2_SUBCLUSTER_UNALLOCATED_PLAIN, 4)),
+        (0, 0x00000000_00000000, 0, (QCow2SubclusterType.QCOW2_SUBCLUSTER_UNALLOCATED_PLAIN, 32)),
+        (0, 0x00000000_00000000, 31, (QCow2SubclusterType.QCOW2_SUBCLUSTER_UNALLOCATED_PLAIN, 1)),
+    ],
+)
+def test_subcluster_range_type(
+    l2_entry: int, l2_bitmap: int, sc_from: int, expected: tuple[QCow2SubclusterType, int]
+) -> None:
+    # The lower 32 bits of the bitmap are the allocation bits, the upper 32 bits the zero bits
+    with gzip.open(absolute_path("_data/disk/qcow2/extl2.qcow2.gz"), "rb") as fh:
+        qcow2 = QCow2(fh)
+        assert qcow2.has_subclusters
+        assert get_subcluster_range_type(qcow2, l2_entry, l2_bitmap, sc_from) == expected
+
+
+def test_extended_l2() -> None:
+    # extl2.qcow2: qemu-img create -f qcow2 -o extended_l2=on,cluster_size=16K 256K, 20 KiB of data at the start,
+    # then qemu-io "write -z 4K 3K", "write -P 0x44 40K 1K", "write -P 0x55 47K 3K", "discard 48K 16K",
+    # "write -c -P 0x66 64K 16K" and "write -P 0x77 255K 1K"
+    # extl2-overlay.qcow2: the same options on top of extl2-backing.qcow2 (256 KiB of data, no subclusters),
+    # then qemu-io "write -P 0x11 1K 2K", "write -z 8K 1K", "write -P 0x22 30K 6K", "write -z 64K 16K",
+    # "discard 100K 4K", "write -c -P 0x33 128K 16K" and "write -z 160K 2K"
+    # The hashes are of qemu-img convert -O raw of each image
+    with gzip.open(absolute_path("_data/disk/qcow2/extl2.qcow2.gz"), "rb") as fh, QCow2(fh).open() as stream:
+        # Bounded, a run length of 0 or less never finishes
+        runs = list(islice(stream._yield_runs(0, stream.size), 256))
+        assert all(run_length > 0 for _, _, _, run_length in runs)
+        assert sum(run_length for _, _, _, run_length in runs) == stream.size
+
+        assert hashlib.sha1(stream.read()).hexdigest() == "751aec3c8bb307cf24c852b3f412bdca80c3b7f9"
+
+        # Reads that start and end inside a cluster
+        stream.seek(0x9E00)
+        assert stream.read(0x800) == bytes(0x200) + b"\x44" * 0x400 + bytes(0x200)
+        stream.seek(0xBA00)
+        assert stream.read(0x1000) == bytes(0x200) + b"\x55" * 0x400 + bytes(0xA00)
+
+    overlay = absolute_path("_data/disk/qcow2/extl2-overlay.qcow2.gz")
+    with patch.object(Path, "open", mock_open_gz), patch.object(Path, "exists", return_value=True):
+        qcow2 = QCow2(overlay)
+        assert qcow2.has_subclusters
+        assert not qcow2.backing_file.qcow2.has_subclusters
+
+        with qcow2.open() as stream:
+            assert hashlib.sha1(stream.read()).hexdigest() == "bfdf0b9d1794b3ecd164c78f7bc82b1fc194c8e3"
+
+            # The subclusters around the data at 1K are not allocated and still read from the backing file
+            with QCow2(overlay.with_name("extl2-backing.qcow2.gz")).open() as backing:
+                base = backing.read(0x1000)
+            stream.seek(0)
+            assert stream.read(0x1000) == base[:0x400] + b"\x11" * 0x800 + base[0xC00:]

@@ -174,3 +174,14 @@ UNALLOCATED_SUBCLUSTER_TYPES = (
 def ctz(value: int) -> int:
     """Count the number of zero bits in an integer of a given size."""
     return (value & -value).bit_length() - 1 if value else 0
+
+
+def ctz32(value: int) -> int:
+    """Count the trailing zero bits of the lower 32 bits of an integer, 32 if they are all zero."""
+    value &= 0xFFFFFFFF
+    return ctz(value) if value else 32
+
+
+def cto32(value: int) -> int:
+    """Count the trailing one bits of the lower 32 bits of an integer, 32 if they are all one."""
+    return ctz32(~value)
